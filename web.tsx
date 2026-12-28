@@ -32,6 +32,7 @@ import {
 import {
 	type ComposerButtonProps,
 	composerPart,
+	SessionParts,
 	type SidePartProps,
 	sidePart,
 	useSessionSide,
@@ -88,20 +89,22 @@ export default defineFacet((_host, self) => {
 	requestForm(self, PlanQuestion, PlanQuestionForm, {
 		description: ({ input }) => input.questions[0]?.question ?? "",
 	});
-	sidePart({
-		token: PlanDocSide,
-		title: messages.message("docTitle"),
-		icon: DraftIcon,
-		component: PlanDocPane,
-		placement: "beside",
-		opens: "open",
-		tabs: "one",
-		route: {
-			parse: (segments) =>
-				segments[0] === undefined ? undefined : { value: segments[0], inner: segments.slice(1) },
-			format: (value) => [value],
-		},
-	});
+	self.contribute(SessionParts, [
+		sidePart({
+			token: PlanDocSide,
+			title: messages.message("docTitle"),
+			icon: DraftIcon,
+			component: PlanDocPane,
+			placement: "beside",
+			opens: "open",
+			tabs: "one",
+			route: {
+				parse: (segments) =>
+					segments[0] === undefined ? undefined : { value: segments[0], inner: segments.slice(1) },
+				format: (value) => [value],
+			},
+		}),
+	]);
 	composerPart(self, { slot: "footer", part: planModePlugin.id("plan-button"), component: PlanButton });
 	self.contribute(Translations, messages.translations);
 });
