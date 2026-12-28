@@ -83,12 +83,14 @@ const MODE_FROM = `\`mode\` from ${agentTool(ModeKind.name, "enter")}'s answer o
 export default defineFacet((host, self) => {
 	// The session's working folder, read from the worker runtime once its part is registered; `save` exports into it.
 	let folder: string | undefined;
+	// The session's mode thing (its id and whether it is on), kept by the part while one is held; `enter` reuses it.
+	let modeThing: { readonly id: ModeId; readonly on: boolean } | undefined;
 
 	// The tools, always installed (an acting kind's tools are installed always).
 	thingTools(self, ModeKind, {
 		description:
 			"Plan mode: turn read-only planning on for the session, off again, ask the person their planning questions, submit a plan for their approval, and export a plan into the project.",
-		tools: ({ here }) => [enter(here), exit(), ask(), submit(), save(() => folder)],
+		tools: ({ here }) => [enter(here, () => modeThing), exit(), ask(), submit(), save(() => folder)],
 	});
 
 	// The gate and the prompt as a part of their own, installed while the session holds a mode thing and re-given
@@ -101,12 +103,17 @@ export default defineFacet((host, self) => {
 			// The settings not back yet: `save` answers an empty path until a later pass reads it.
 		}
 		thingHarness(s, ModeKind, (things) => {
-			const held = things.flatMap((each) => {
+			const rows = things.flatMap((each) => {
 				const read = withTicks(each.ref, "read");
-				return read === undefined ? [] : [read];
+				return read === undefined ? [] : [{ read, thing: each.thing as ModeId }];
 			});
-			if (held.length === 0) return {};
+			if (rows.length === 0) {
+				modeThing = undefined;
+				return {};
+			}
+			const held = rows.map((row) => row.read);
 			const on = () => held.some((read) => read.active?.value === true);
+			modeThing = { id: rows[rows.length - 1]!.thing, on: on() };
 			return {
 				description: "Plan mode: a read-only planning gate and a plan approval on this session's tools.",
 				hooks: [gate(on), parking()],
@@ -265,22 +272,31 @@ function decisionOf(settled: RequestSettledValue | undefined): {
 	return { decision: "cancelled" };
 }
 
-/** qiyc__plan_mode__mode__enter: turns plan mode on for the session. */
-function enter(here: SessionObjects["here"]) {
+/** qiyc__plan_mode__mode__enter: turns plan mode on for the session, reusing its mode thing when it has one. */
+function enter(here: SessionObjects["here"], current: () => { readonly id: ModeId; readonly on: boolean } | undefined) {
 	return defineTool({
 		name: "enter",
 		description:
-			"Turns plan mode on for this session: write, edit and bash stay blocked until a submitted plan is approved or the person turns it off. Make one per session and reuse it. Answers `{ mode }`. " +
+			"Turns plan mode on for this session: write, edit and bash stay blocked until a submitted plan is approved or the person turns it off. Reuses the session's mode thing when it has one. Answers `{ mode }`. " +
 			MAKER_NOTE,
 		parameters: obj({ workspace: opt(WorkspaceId) }),
 		structuredOutputSchema: obj({ mode: ModeId }),
-		execute: async ({ workspace }: { workspace?: WorkspaceId }, _api, context) =>
-			answered({
+		execute: async ({ workspace }: { workspace?: WorkspaceId }, _api, context) => {
+			const held = current();
+			if (held !== undefined) {
+				if (!held.on)
+					await chord(async (ctx) => {
+						await (await getThingWith(ModeKind, held.id, "write", ctx)).setActive({ active: true }, ctx);
+					}, context);
+				return answered({ mode: held.id });
+			}
+			return answered({
 				mode: await chord(
 					(ctx) => makeAsAgents(here, workspace, ModeKind, { name: "Plan mode", input: {} }, ctx),
 					context,
 				),
-			}),
+			});
+		},
 	});
 }
 

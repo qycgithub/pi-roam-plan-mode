@@ -34,6 +34,9 @@ export const messages = planModePlugin.messages({
 		history: "Reviews",
 		planIt: "Plan mode",
 		planItPrompt: "Enter plan mode. The task is: ",
+		docTitle: "Plan document",
+		viewDoc: "View full text",
+		waiting: "Waiting…",
 	},
 	"zh-Hans": {
 		kindTitle: "计划模式",
@@ -64,5 +67,8 @@ export const messages = planModePlugin.messages({
 		history: "审批记录",
 		planIt: "计划模式",
 		planItPrompt: "进入计划模式。任务是：",
+		docTitle: "计划文档",
+		viewDoc: "查看全文",
+		waiting: "等待中…",
 	},
 });

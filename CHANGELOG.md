@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0]
+
+- Style B for both request forms: a semantic color bar, semantic buttons with icons, rendered Markdown.
+- A lightweight Markdown renderer for plans (headings, code, lists, quotes, inline marks).
+- The plan's full text in a side pane ("View full text"), reading the request itself.
+- `enter` reuses the session's mode thing instead of making another.
+
 ## [0.3.1]
 
 - Plan-mode instructions: a finished task's final reply ends with a Mermaid flowchart or sequence diagram.

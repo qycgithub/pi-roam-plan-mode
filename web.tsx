@@ -1,10 +1,24 @@
-// Plan mode on the page: the mode kind's title, icon and its one view (the state, the reviews, and Turn off for those
-// who may); the approval request's form (the plan, and approve / request changes / cancel); the questions request's
-// form (each question's choices and a free answer); and a composer button that starts plan mode.
+// Plan mode on the page: the mode and defaults kinds' pages, the approval and questions request forms in one visual
+// language (style B: a semantic color bar, semantic buttons, rendered Markdown), the plan's full text in a side pane,
+// and a composer button that starts plan mode.
 
-import { Button, Form, IconButton, Separator, Stack, Text, TextArea } from "@earendil-works/elanor-react";
-import { defineFacet, type Static, Translations } from "@earendil-works/pi-roam/v1";
 import {
+	Button,
+	Card,
+	Form,
+	Heading,
+	IconButton,
+	Separator,
+	Stack,
+	Text,
+	TextArea,
+} from "@earendil-works/elanor-react";
+import { defineFacet, type RequestId, type Static, Translations } from "@earendil-works/pi-roam/v1";
+import {
+	CheckIcon,
+	CloseIcon,
+	DockToRightIcon,
+	DraftIcon,
 	ErrorLine,
 	LockIcon,
 	type RequestFormProps,
@@ -13,8 +27,16 @@ import {
 	thingPage,
 	useAction,
 	useMessages,
+	useRequest,
 } from "@earendil-works/pi-roam/v1/web";
-import { type ComposerButtonProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+	type ComposerButtonProps,
+	composerPart,
+	type SidePartProps,
+	sidePart,
+	useSessionSide,
+} from "@earendil-works/pi-roam/v1/web/transcript";
+import type { CSSProperties } from "react";
 import { useState } from "react";
 import {
 	ANSWER_MAX,
@@ -27,6 +49,8 @@ import {
 	PlanApproval,
 	PlanQuestion,
 } from "./contract.ts";
+import { PlanDocSide } from "./contract.web.ts";
+import { Markdown } from "./markdown.tsx";
 import { messages } from "./messages.ts";
 import { planModePlugin } from "./plugin.ts";
 
@@ -64,9 +88,57 @@ export default defineFacet((_host, self) => {
 	requestForm(self, PlanQuestion, PlanQuestionForm, {
 		description: ({ input }) => input.questions[0]?.question ?? "",
 	});
+	sidePart({
+		token: PlanDocSide,
+		title: messages.message("docTitle"),
+		icon: DraftIcon,
+		component: PlanDocPane,
+		placement: "beside",
+		opens: "open",
+		tabs: "one",
+		route: {
+			parse: (segments) =>
+				segments[0] === undefined ? undefined : { value: segments[0], inner: segments.slice(1) },
+			format: (value) => [value],
+		},
+	});
 	composerPart(self, { slot: "footer", part: planModePlugin.id("plan-button"), component: PlanButton });
 	self.contribute(Translations, messages.translations);
 });
+
+// Style B's shared looks: a card with a semantic left bar, a version chip, semantic action buttons.
+
+const BAR = {
+	pending: "#bf8700",
+	approved: "#1a7f37",
+	cancelled: "#cf222e",
+	neutral: "rgba(128, 128, 128, 0.4)",
+} as const;
+
+const card = (bar: string): CSSProperties => ({
+	borderLeft: `4px solid ${bar}`,
+	borderRadius: 8,
+	display: "flex",
+	flexDirection: "column",
+	gap: 10,
+});
+
+const chip: CSSProperties = {
+	fontSize: "0.75em",
+	fontWeight: 600,
+	border: "1px solid rgba(128, 128, 128, 0.4)",
+	borderRadius: 999,
+	padding: "1px 8px",
+	whiteSpace: "nowrap",
+};
+
+const body: CSSProperties = {
+	maxHeight: 360,
+	overflowY: "auto",
+	background: "rgba(128, 128, 128, 0.06)",
+	borderRadius: 6,
+	padding: "10px 12px",
+};
 
 /** The mode: whether plan mode is on, its reviews, and Turn off for those who may. */
 function ModeScreen({ held }: ThingViewProps<typeof ModeKind, ["active", "history"]>) {
@@ -102,24 +174,6 @@ function ModeScreen({ held }: ThingViewProps<typeof ModeKind, ["active", "histor
 	);
 }
 
-/** The composer button: starts plan mode for the session (a session's composer only). */
-function PlanButton({ where, insert, focus }: ComposerButtonProps) {
-	const { t } = useMessages(messages);
-	if (where.session === undefined) return null;
-	return (
-		<IconButton
-			aria-label={t("planIt")}
-			hierarchy="tertiary"
-			onClick={() => {
-				insert(t("planItPrompt"));
-				focus();
-			}}
-		>
-			<LockIcon />
-		</IconButton>
-	);
-}
-
 /** The place default: whether it is on, and the toggle for Admins. */
 function DefaultsScreen({ held }: ThingViewProps<typeof DefaultsKind, ["defaultOn"]>) {
 	const { defaultOn } = held.data; // there: the view renders once its hold is ready
@@ -143,10 +197,29 @@ function DefaultsScreen({ held }: ThingViewProps<typeof DefaultsKind, ["defaultO
 	);
 }
 
+/** The composer button: starts plan mode for the session (a session's composer only). */
+function PlanButton({ where, insert, focus }: ComposerButtonProps) {
+	const { t } = useMessages(messages);
+	if (where.session === undefined) return null;
+	return (
+		<IconButton
+			aria-label={t("planIt")}
+			hierarchy="tertiary"
+			onClick={() => {
+				insert(t("planItPrompt"));
+				focus();
+			}}
+		>
+			<LockIcon />
+		</IconButton>
+	);
+}
+
 type ApprovalProps = RequestFormProps<Static<typeof PlanApproval.input>, Static<typeof PlanApproval.answer>>;
 
-/** The plan to review, and the three answers: approve, request changes with their words, cancel. */
+/** The plan to review (rendered Markdown), and the three semantic answers. */
 function PlanApprovalForm({
+	request,
 	input,
 	compact,
 	status,
@@ -160,84 +233,140 @@ function PlanApprovalForm({
 }: ApprovalProps) {
 	const { t } = useMessages(messages);
 	const [asking, setAsking] = useState(false);
+	const side = useSessionSide();
 	const text = draft?.feedback ?? "";
 	const change = (value: string) => setDraft({ decision: "feedback", feedback: value.slice(0, FEEDBACK_MAX) });
-	if (status === "resolved" && mine !== null && mine !== undefined) {
-		const decision = (mine as { decision?: string }).decision;
-		const words = (mine as { feedback?: string }).feedback;
+	const outcome = (mine as { decision?: string } | null | undefined)?.decision;
+	const feedback = (mine as { feedback?: string } | null | undefined)?.feedback;
+	const settled = status !== "open";
+	const bar = !settled
+		? BAR.pending
+		: outcome === "approved" || outcome === "approve"
+			? BAR.approved
+			: outcome === "cancelled" || outcome === "cancel"
+				? BAR.cancelled
+				: BAR.neutral;
+	if (settled && canAnswer === false && mine !== null && mine !== undefined) {
 		return (
-			<Stack align="stretch" gap="small">
-				<Separator />
-				<Text data-plan-answered>
-					{t("answered")}: {decision ?? "?"}
-				</Text>
-				{words !== undefined && <Text>{words}</Text>}
-			</Stack>
+			<Card style={card(bar)} data-plan-answered>
+				<Stack align="stretch" gap="small">
+					<Heading level={3} size={4} style={{ margin: 0 }}>
+						{t("answered")}:{" "}
+						{outcome === undefined
+							? "?"
+							: outcome === "approve" || outcome === "approved"
+								? t("approve")
+								: outcome === "feedback" || outcome === "revise"
+									? t("askChanges")
+									: t("cancel")}
+					</Heading>
+					{feedback !== undefined && <Text>{feedback}</Text>}
+					{side !== undefined && (
+						<Button
+							hierarchy="tertiary"
+							iconStart={<DockToRightIcon />}
+							onClick={() => side.open(PlanDocSide, request)}
+						>
+							{t("viewDoc")}
+						</Button>
+					)}
+				</Stack>
+			</Card>
 		);
 	}
 	if (!canAnswer) return null;
 	return (
-		<Form
-			onFormSubmit={() => {
-				if (!canAnswer || pending) return;
-				void answer({ decision: "approve" });
-			}}
-		>
-			<Stack align="stretch" gap={compact ? "small" : "medium"}>
-				<Text>
-					{t("plan")} v{input.revision}: {input.title}
-				</Text>
-				<Text data-plan-markdown>{input.markdown}</Text>
+		<Card style={card(bar)} data-plan-approval>
+			<Stack align="stretch" gap="small">
+				<Stack align="start" gap="small">
+					<Stack align="start" gap="xxSmall">
+						<Heading level={3} size={4} style={{ margin: 0 }}>
+							{input.title}
+						</Heading>
+						<span style={chip} data-plan-revision>
+							v{input.revision}
+						</span>
+					</Stack>
+					{side !== undefined && (
+						<Button
+							hierarchy="tertiary"
+							density="compact"
+							iconStart={<DockToRightIcon />}
+							onClick={() => side.open(PlanDocSide, request)}
+						>
+							{t("viewDoc")}
+						</Button>
+					)}
+				</Stack>
+				<div style={body} data-plan-markdown>
+					<Markdown text={input.markdown} compact={compact} />
+				</div>
 				<Stack align="stretch" gap="small">
-					<Button type="submit" data-plan-approve pending={pending}>
-						{t("approve")}
-					</Button>
-					{asking ? (
-						<Stack align="stretch" gap="small">
-							<TextArea
-								aria-label={t("feedbackPlaceholder")}
-								placeholder={t("feedbackPlaceholder")}
-								disabled={pending}
-								onValueChange={change}
-								rows={compact ? 2 : 4}
-								value={text}
-							/>
+					<Stack align="stretch" gap="small">
+						<Button
+							hierarchy="primary"
+							semantic="positive"
+							iconStart={<CheckIcon />}
+							data-plan-approve
+							pending={pending}
+							onClick={() => void answer({ decision: "approve" })}
+						>
+							{t("approve")}
+						</Button>
+						{asking ? (
+							<Stack align="stretch" gap="small">
+								<TextArea
+									aria-label={t("feedbackPlaceholder")}
+									placeholder={t("feedbackPlaceholder")}
+									disabled={pending}
+									onValueChange={change}
+									rows={compact ? 2 : 4}
+									value={text}
+								/>
+								<Button
+									hierarchy="secondary"
+									iconStart={<DraftIcon />}
+									data-plan-feedback
+									disabled={pending || text.trim() === ""}
+									onClick={() => void answer({ decision: "feedback", feedback: text.trim() })}
+								>
+									{t("askChanges")}
+								</Button>
+							</Stack>
+						) : (
 							<Button
-								data-plan-feedback
-								disabled={pending || text.trim() === ""}
-								onClick={() =>
-									void answer({
-										decision: "feedback",
-										feedback: text.trim(),
-									})
-								}
+								hierarchy="secondary"
+								iconStart={<DraftIcon />}
+								data-plan-ask
+								disabled={pending}
+								onClick={() => setAsking(true)}
 							>
 								{t("askChanges")}
 							</Button>
-						</Stack>
-					) : (
-						<Button data-plan-ask disabled={pending} onClick={() => setAsking(true)}>
-							{t("askChanges")}
+						)}
+						<Button
+							hierarchy="tertiary"
+							semantic="negative"
+							iconStart={<CloseIcon />}
+							data-plan-cancel
+							disabled={pending || failed}
+							onClick={() => void answer({ decision: "cancel" })}
+						>
+							{t("cancel")}
 						</Button>
-					)}
-					<Button
-						data-plan-cancel
-						disabled={pending || failed}
-						onClick={() => void answer({ decision: "cancel" })}
-					>
-						{t("cancel")}
-					</Button>
+					</Stack>
 					<ErrorLine text={failed ? t("badDecision") : undefined} />
 				</Stack>
 			</Stack>
-		</Form>
+		</Card>
 	);
 }
 
 type QuestionProps = RequestFormProps<Static<typeof PlanQuestion.input>, Static<typeof PlanQuestion.answer>>;
 
-/** The questions to answer: each with its choices and a free answer, and one send for the whole set. */
+/** The questions to answer: numbered, each with selectable choices and a free answer, one semantic send. */
 function PlanQuestionForm({
+	request,
 	input,
 	compact,
 	status,
@@ -250,69 +379,138 @@ function PlanQuestionForm({
 	failed,
 }: QuestionProps) {
 	const { t } = useMessages(messages);
+	const side = useSessionSide();
 	const answers: string[] = draft?.answers ?? input.questions.slice(0, MAX_QUESTIONS).map(() => "");
 	const change = (index: number, value: string) =>
 		setDraft({ answers: answers.map((each, at) => (at === index ? value.slice(0, ANSWER_MAX) : each)) });
-	if (status === "resolved" && mine !== null && mine !== undefined) {
+	if (status !== "open" && mine !== null && mine !== undefined) {
 		const given = (mine as { answers?: string[] }).answers ?? [];
 		return (
-			<Stack align="stretch" gap="small">
-				<Separator />
-				<Text data-plan-answered>{t("answered")}</Text>
-				{input.questions.map((each) => (
-					<Text key={each.question}>
-						{each.question}: {given[input.questions.indexOf(each)] ?? "?"}
-					</Text>
-				))}
-			</Stack>
+			<Card style={card(BAR.approved)} data-plan-answered>
+				<Stack align="stretch" gap="small">
+					<Heading level={3} size={4} style={{ margin: 0 }}>
+						{t("answered")}
+					</Heading>
+					{input.questions.map((each) => (
+						<Text key={each.question}>
+							{each.question}: {given[input.questions.indexOf(each)] ?? "?"}
+						</Text>
+					))}
+					{side !== undefined && (
+						<Button
+							hierarchy="tertiary"
+							iconStart={<DockToRightIcon />}
+							onClick={() => side.open(PlanDocSide, request)}
+						>
+							{t("viewDoc")}
+						</Button>
+					)}
+				</Stack>
+			</Card>
 		);
 	}
 	if (!canAnswer) return null;
 	const valid = answers.every((each) => each.trim() !== "");
 	return (
-		<Form
-			onFormSubmit={() => {
-				if (!canAnswer || pending || !valid) return;
-				void answer({ answers: answers.map((each) => each.trim()) });
-			}}
-		>
-			<Stack align="stretch" gap={compact ? "small" : "medium"}>
-				{input.questions.map((each, index) => (
-					<Stack key={each.question} align="stretch" gap="small" data-plan-question>
-						<Text>{each.question}</Text>
-						{each.choices !== undefined && (
-							<Stack align="stretch" gap="small">
-								{each.choices.map((choice) => (
-									<Button
-										key={choice}
-										hierarchy="tertiary"
-										disabled={pending}
-										onClick={() => change(index, choice)}
-									>
-										{choice}
-									</Button>
-								))}
-							</Stack>
-						)}
-						<TextArea
-							aria-label={t("customAnswer")}
-							placeholder={
-								each.choices === undefined
-									? t("customAnswer")
-									: `${t("customAnswer")} / ${each.choices[0] ?? ""} …`
-							}
-							disabled={pending}
-							onValueChange={(value) => change(index, value)}
-							rows={2}
-							value={answers[index] ?? ""}
-						/>
-					</Stack>
-				))}
-				<Button type="submit" data-plan-answers pending={pending} disabled={!valid}>
-					{t("submitAnswers")}
-				</Button>
-				<ErrorLine text={failed ? t("answerAll") : undefined} />
+		<Card style={card(BAR.pending)} data-plan-questions>
+			<Form
+				onFormSubmit={() => {
+					if (!canAnswer || pending || !valid) return;
+					void answer({ answers: answers.map((each) => each.trim()) });
+				}}
+			>
+				<Stack align="stretch" gap={compact ? "small" : "medium"}>
+					{input.questions.map((each, index) => (
+						<Stack key={each.question} align="stretch" gap="small" data-plan-question>
+							<Text style={{ fontWeight: 600 }}>
+								{index + 1}. {each.question}
+							</Text>
+							{each.choices !== undefined && (
+								<Stack align="stretch" gap="xxSmall">
+									{each.choices.map((choice) => (
+										<Button
+											key={choice}
+											hierarchy={answers[index] === choice ? "primary" : "secondary"}
+											density="compact"
+											disabled={pending}
+											onClick={() => change(index, choice)}
+										>
+											{choice}
+										</Button>
+									))}
+								</Stack>
+							)}
+							<TextArea
+								aria-label={t("customAnswer")}
+								placeholder={t("customAnswer")}
+								disabled={pending}
+								onValueChange={(value) => change(index, value)}
+								rows={2}
+								value={answers[index] ?? ""}
+							/>
+						</Stack>
+					))}
+					<Button
+						type="submit"
+						hierarchy="primary"
+						semantic="positive"
+						iconStart={<CheckIcon />}
+						data-plan-answers
+						pending={pending}
+						disabled={!valid}
+					>
+						{t("submitAnswers")}
+					</Button>
+					<ErrorLine text={failed ? t("answerAll") : undefined} />
+				</Stack>
+			</Form>
+		</Card>
+	);
+}
+
+/** The side pane: one request's plan (or questions) in full, rendered. */
+function PlanDocPane({ route }: SidePartProps<string>) {
+	const { t } = useMessages(messages);
+	const state = useRequest(route.value as RequestId);
+	const shown = state.shown ?? state.view;
+	if (shown === undefined) return null;
+	const input = shown.input;
+	const isPlan = typeof input === "object" && input !== null && "markdown" in input;
+	const title =
+		typeof input === "object" && input !== null && "title" in input
+			? String((input as { title?: unknown }).title ?? "")
+			: shown.description;
+	const waiting = shown.outcome === null || shown.outcome === undefined;
+	return (
+		<Stack align="stretch" gap="medium" style={{ padding: 12 }} data-plan-doc>
+			<Stack align="start" gap="xxSmall">
+				<Heading level={2} size={4} style={{ margin: 0 }}>
+					{isPlan ? title : t("questionTitle")}
+				</Heading>
+				{isPlan && "revision" in input && (
+					<span style={chip}>v{String((input as { revision?: unknown }).revision ?? 1)}</span>
+				)}
 			</Stack>
-		</Form>
+			{isPlan ? (
+				<Markdown text={String((input as { markdown?: unknown }).markdown ?? "")} />
+			) : (
+				<Stack align="stretch" gap="small">
+					{Array.isArray((input as { questions?: unknown })?.questions) &&
+						((input as { questions: { question: string; choices?: string[] }[] }).questions ?? []).map((each) => (
+							<Stack key={each.question} align="stretch" gap="xxSmall">
+								<Text>
+									{(
+										(input as { questions: { question: string; choices?: string[] }[] }).questions ?? []
+									).indexOf(each) + 1}
+									. {each.question}
+								</Text>
+								{Array.isArray(each.choices) &&
+									each.choices.map((choice) => <Text key={choice}>— {choice}</Text>)}
+							</Stack>
+						))}
+				</Stack>
+			)}
+			{waiting && <Text style={{ opacity: 0.7 }}>{shown.waiting ?? t("waiting")}</Text>}
+		</Stack>
 	);
 }
