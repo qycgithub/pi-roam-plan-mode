@@ -16,25 +16,38 @@ plans and decisions ride Pi Roam's durable requests and memos: refreshes and res
 ## Tools (the session's agents)
 
 - `qiyc__plan_mode__mode__enter` — turns plan mode on for the session (one per session; reuse it).
+- `qiyc__plan_mode__mode__ask` — asks the person 1-5 focused planning questions (each may offer 2-5 choices; they
+  may write their own answer); parks until they answer, then answers `{ decision: "answered", answers }`.
 - `qiyc__plan_mode__mode__submit` — submits `{ title, markdown, revision? }`; parks until a person reviews it and
-  answers `{ decision: "approved" | "revise", feedback? }` or `{ decision: "cancelled" }`.
+  answers `{ decision: "approved" | "revise", feedback? }` or `{ decision: "cancelled" }`. Every settled review is
+  recorded in the mode's history.
 - `qiyc__plan_mode__mode__exit` — turns plan mode off.
 
 ## Kinds
 
-- `qiyc.plan-mode.mode` — the switch: a session-held thing whose `active` flag the gate reads; its view shows the
-  state and a Turn off button for people.
+- `qiyc.plan-mode.mode` — the switch: a session-held thing whose `active` flag the gate reads and whose `history`
+  records each plan's review; its view shows the state, the reviews and a Turn off button for people.
 - `qiyc.plan-mode.approval` — the review request (approve / request changes / cancel), with a form showing the plan.
+- `qiyc.plan-mode.question` — the planning questions request, with a form of choices and free answers.
+
+## Page
+
+A lock button in the composer's footer row starts plan mode (it inserts the opening message; the agent takes it
+from there). The mode's view is the switch's state and review history.
 
 ## What the gate blocks
 
 `write`, `edit`, `bash`, `pi__terminals__tools__open`, `pi__terminals__tools__send` — under the names a code mode
 script's nested calls carry, so a script cannot write around the gate. Reading stays free (read, search, things
-listing, docs, web search). MCP tools and other plugins' write tools are not in the list; narrow those with the
-session's tool switches if a session needs a hard guarantee.
+listing, docs, web search).
 
-## Known limits (P0)
+## Known limits
 
 - After an approval the mode turns off for the whole round of execution (the person's yes); it does not flip back
-  on at the end of the request.
+  on at the end of the request. An interrupted ask or submit is not shown as waiting: the agent checks progress
+  read-only and raises again (its instructions say so).
+- The plan shows as plain text in the forms and the view (no Markdown rendering yet).
+- The composer button starts plan mode; the live on/off state shows in the mode thing's view, not as a composer badge.
 - Subagents inherit the session's gate (they run on the session's worker) but get their own tool sets.
+- MCP tools and other plugins' write tools are not in the gate's block list; narrow those with the session's tool
+  switches if a session needs a hard guarantee.

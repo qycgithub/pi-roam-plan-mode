@@ -8,6 +8,7 @@
 
 import {
 	agentTool,
+	arr,
 	bool,
 	editor,
 	type IdOf,
@@ -29,6 +30,14 @@ export const PLAN_MAX = 60_000;
 /** The longest revision feedback a person writes. */
 export const FEEDBACK_MAX = 4_000;
 
+/** The most questions one `ask` raises, and the longest a question or an answer is. */
+export const MAX_QUESTIONS = 5;
+export const QUESTION_MAX = 400;
+export const ANSWER_MAX = 4_000;
+
+/** The most choices one question offers (a person may always write their own answer). */
+export const MAX_CHOICES = 5;
+
 /** The plan's three decisions. */
 export const DECISIONS = ["approve", "feedback", "cancel"] as const;
 export type Decision = (typeof DECISIONS)[number];
@@ -36,18 +45,34 @@ export type Decision = (typeof DECISIONS)[number];
 /** Plan mode's one view (`qiyc.plan-mode.mode`). */
 export const ModeView = planModePlugin.view("mode");
 
+/** One review entry in the mode's history. */
+export const ReviewEntry = obj({
+	title: str({ min: 1, max: 160 }),
+	revision: int({ min: 1, max: 100 }),
+	decision: str({ min: 1, max: 20 }),
+	at: int({ min: 0 }),
+});
+
 /** Plan mode's switch: a session-held thing whose `active` flag the gate reads. */
 export const ModeKind = planModePlugin.thing("mode", {
 	version: 1,
 	make: { atLeast: editor },
-	state: { active: bool() },
+	state: { active: bool(), history: arr(ReviewEntry) },
 	methods: {
 		/** Turns plan mode on or off. */
 		setActive: method(obj({ active: bool() })),
+		/** Notes a submitted plan's review in the mode's history. */
+		record: method(
+			obj({
+				title: str({ min: 1, max: 160 }),
+				revision: int({ min: 1, max: 100 }),
+				decision: str({ min: 1, max: 20 }),
+			}),
+		),
 	},
 	ticks: {
-		read: { label: messages.message("tickRead"), gives: ["active"], atLeast: viewer },
-		write: { label: messages.message("tickWrite"), gives: ["read", "setActive"], atLeast: participant },
+		read: { label: messages.message("tickRead"), gives: ["active", "history"], atLeast: viewer },
+		write: { label: messages.message("tickWrite"), gives: ["read", "setActive", "record"], atLeast: participant },
 	},
 });
 
@@ -90,4 +115,37 @@ export const PlanApproval = planModePlugin.request("approval", {
 			});
 	},
 	waiting: "Waiting for a person to review the plan",
+});
+
+/** One planning question: its text, and the choices a person may pick from (none: a free answer). */
+export const QuestionItem = obj({
+	question: str({ min: 1, max: QUESTION_MAX }),
+	choices: opt(arr(str({ min: 1, max: 200 }), { max: MAX_CHOICES })),
+});
+
+/** The agent's planning questions: 1 to `MAX_QUESTIONS`, each answered with the person's words (a choice's text or
+ * their own). Raised by the session's agents from the `ask` call the gate parks; `notice: false`: its settlement
+ * wakes the parked call. */
+export const PlanQuestion = planModePlugin.request("question", {
+	version: 1,
+	input: obj({ questions: arr(QuestionItem, { min: 1, max: MAX_QUESTIONS }) }),
+	answer: obj({ answers: arr(str({ min: 1, max: ANSWER_MAX }), { max: MAX_QUESTIONS }) }),
+	answeredBy: { atLeast: participant },
+	raisedBy: "agents",
+	workerRaise: true,
+	notice: false,
+	title: messages.message("questionTitle"),
+	describe: ({ questions }) => questions[0]?.question ?? "A planning question",
+	validateAnswer: ({ questions }, { answers }) => {
+		if (answers.length !== questions.length)
+			throw invalid("args", "Answer every question.", { message: messages.message("answerAll") });
+		answers.forEach((text, index) => {
+			const choices = questions[index]?.choices;
+			if (choices !== undefined && !choices.includes(text))
+				throw invalid("args", "Pick one of the offered answers or write your own.", {
+					message: messages.message("pickAnswer"),
+				});
+		});
+	},
+	waiting: "Waiting for answers to the agent's questions",
 });
