@@ -1,5 +1,14 @@
-## [0.1.0]
+# Changelog
 
-### Added
+## 0.2.0
 
-- First version.
+- `ask` tool: 1-5 planning questions with optional choices, parked until the person answers.
+- Plan review history on the mode (the view lists each plan's reviews).
+- Composer footer button that starts plan mode.
+- Instructions for interrupted asks/submits: check progress read-only, raise again.
+
+## 0.1.0
+
+- Read-only gate on write/edit/bash and the run/type terminal tools, while a session holds an active mode.
+- `enter`, `exit`, `submit` tools; plan approval (approve / request changes / cancel) parked under its call.
+- Mode kind and view, approval form, Chinese and English texts.
