@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1]
+
+- Plan-mode instructions: a finished task's final reply ends with a Mermaid flowchart or sequence diagram.
+
 ## [0.3.0]
 
 - Place defaults (`qiyc.plan-mode.defaults`): an Admin turns plan mode on for every session below a place.

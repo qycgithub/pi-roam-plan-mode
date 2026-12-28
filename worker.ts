@@ -154,7 +154,8 @@ How to work:
 2. Then call ${SUBMIT_TOOL} with the complete plan (title, markdown, revision). It parks until the person reviews it; stay read-only while it waits.
 3. On the answer: "approved" (plan mode turned off - carry out the plan now); "revise" (revise the plan per the person's feedback and call ${SUBMIT_TOOL} again with revision increased by 1); "cancelled" (ask what they want instead).
 4. If an earlier ask or submit was interrupted (the run stopped while it waited), check the existing progress read-only first, then raise the questions or submit again with revision increased - never present an interrupted call as still waiting.
-5. When the person asks to leave plan mode, call ${agentTool(ModeKind.name, "exit")}.`;
+5. When the person asks to leave plan mode, call ${agentTool(ModeKind.name, "exit")}.
+6. When a task is done - an approved plan carried out, or any result delivered in plan mode - end your final reply with a Mermaid flowchart or sequence diagram (a \`\`\`mermaid code block) that sums up what was built or how the work flowed, so the person sees the shape of the result at a glance.`;
 
 /** The read-only gate: blocks the write tools while any held mode is active. */
 function gate(on: () => boolean) {
