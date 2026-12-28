@@ -13,6 +13,27 @@ parks as an approval request under its own tool call. A person approves (plan mo
 asks for changes (with their words; the agent revises and resubmits with `revision` increased) or cancels. Mode,
 plans and decisions ride Pi Roam's durable requests and memos: refreshes and restarts lose nothing.
 
+## Install
+
+In Pi Roam (Plugins page, or ask your agent): add the plugin source
+
+```
+git:github.com/qycgithub/pi-roam-plan-mode
+```
+
+(or install a folder copy: `Plugins → add source → the folder`). Needs Pi Roam ^1.12.0.
+
+## 安装
+
+在 Pi Roam 的 Plugins 页（或直接让 agent 帮你）添加插件源：`git:github.com/qycgithub/pi-roam-plan-mode`。
+
+## Usage
+
+Say "进入计划模式，帮我做 XXX" (or press the lock button in a session's composer). The agent asks its key
+questions, submits a plan, and waits: approve, request changes with your words, or cancel. Approving turns plan
+mode off and the agent carries the plan out. An Admin can add a "Plan mode default" thing at a project's place to
+make plan mode the default for every session below it.
+
 ## Tools (the session's agents)
 
 - `qiyc__plan_mode__mode__enter` — turns plan mode on for the session (one per session; reuse it).
