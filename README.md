@@ -22,6 +22,8 @@ plans and decisions ride Pi Roam's durable requests and memos: refreshes and res
   answers `{ decision: "approved" | "revise", feedback? }` or `{ decision: "cancelled" }`. Every settled review is
   recorded in the mode's history.
 - `qiyc__plan_mode__mode__exit` — turns plan mode off.
+- `qiyc__plan_mode__mode__save` — exports a plan's markdown into the session's working folder as
+  `plans/<name>.md` (works in plan mode too; it writes the plan itself, nothing else).
 
 ## Kinds
 
@@ -29,6 +31,9 @@ plans and decisions ride Pi Roam's durable requests and memos: refreshes and res
   records each plan's review; its view shows the state, the reviews and a Turn off button for people.
 - `qiyc.plan-mode.approval` — the review request (approve / request changes / cancel), with a form showing the plan.
 - `qiyc.plan-mode.question` — the planning questions request, with a form of choices and free answers.
+- `qiyc.plan-mode.defaults` — the place default: an Admin makes one at a place to turn plan mode on for every
+  session below it (their agents are told to call `enter` and follow the plan-mode flow; until then they are
+  read-only).
 
 ## Page
 
