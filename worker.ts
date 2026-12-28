@@ -9,6 +9,9 @@
 //   that call, the call sleeps on its settlement, and on the wake the tool runs and answers the model (an approval
 //   also turns the mode off: executing an approved plan is the person's yes for this round of work).
 
+import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
 	agentTool,
 	arr,
@@ -40,11 +43,13 @@ import {
 	MAKER_NOTE,
 	makeAsAgents,
 	type SessionObjects,
+	SessionSettings,
 	thingHarness,
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
 	ANSWER_MAX,
+	DefaultsKind,
 	FEEDBACK_MAX,
 	MAX_CHOICES,
 	MAX_QUESTIONS,
@@ -76,16 +81,25 @@ const ASKED_Q = planModePlugin.id("asked-question");
 const MODE_FROM = `\`mode\` from ${agentTool(ModeKind.name, "enter")}'s answer or the session's things ({ kind: "${ModeKind.name}" })`;
 
 export default defineFacet((host, self) => {
+	// The session's working folder, read from the worker runtime once its part is registered; `save` exports into it.
+	let folder: string | undefined;
+
 	// The tools, always installed (an acting kind's tools are installed always).
 	thingTools(self, ModeKind, {
 		description:
-			"Plan mode: turn read-only planning on for the session, off again, ask the person their planning questions, and submit a plan for their approval.",
-		tools: ({ here }) => [enter(here), exit(), ask(), submit()],
+			"Plan mode: turn read-only planning on for the session, off again, ask the person their planning questions, submit a plan for their approval, and export a plan into the project.",
+		tools: ({ here }) => [enter(here), exit(), ask(), submit(), save(() => folder)],
 	});
 
 	// The gate and the prompt as a part of their own, installed while the session holds a mode thing and re-given
 	// whenever its `active` flips.
 	contribute(host, planModePlugin.id("plan-mode"), (s) => {
+		try {
+			const settings = s.registry(SessionSettings).value;
+			folder = settings?.known ? settings.location?.folder : undefined;
+		} catch {
+			// The settings not back yet: `save` answers an empty path until a later pass reads it.
+		}
 		thingHarness(s, ModeKind, (things) => {
 			const held = things.flatMap((each) => {
 				const read = withTicks(each.ref, "read");
@@ -105,7 +119,32 @@ export default defineFacet((host, self) => {
 			};
 		});
 	});
+
+	// The place default: an Admin's defaults thing at a place above the session gates its writes too, until the
+	// agent turns plan mode on for its session (`enter`) and follows the plan-mode flow.
+	contribute(host, planModePlugin.id("plan-defaults"), (s) =>
+		thingHarness(s, DefaultsKind, (things) => {
+			const held = things.flatMap((each) => {
+				const read = withTicks(each.ref, "read");
+				return read === undefined ? [] : [read];
+			});
+			if (held.length === 0) return {};
+			const on = () => held.some((read) => read.defaultOn?.value === true);
+			return {
+				description: "Plan mode's place default: read-only planning for the sessions below a place.",
+				hooks: [gate(on)],
+				prompt: [{ key: "plan-defaults", render: () => (on() ? DEFAULTS_INSTRUCTIONS : undefined) }],
+				again: againWhen(
+					held.flatMap((read) => (read.defaultOn === undefined ? [] : [read.defaultOn])),
+					(value) => value,
+				),
+			};
+		}),
+	);
 });
+
+/** The instructions a session gets from its place's plan-mode default. */
+const DEFAULTS_INSTRUCTIONS = `Plan mode is on by default for this project (an Admin turned it on for this place). Before anything else, call ${agentTool(ModeKind.name, "enter")} to turn it on for this session; its instructions then tell you how to ask your questions and submit the plan. Until then you are read-only.`;
 
 /** The instructions the agent gets while plan mode is on. */
 const PLAN_INSTRUCTIONS = `Plan mode is ON for this session. You are read-only: write, edit and bash are blocked, and so are the terminal tools that run programs or type into terminals. Read and search freely.
@@ -289,6 +328,39 @@ function ask() {
 			// The questions' record stays in the conversation; nothing to store on the mode.
 			void mode;
 			return answered({ decision: "answered", answers });
+		},
+	});
+}
+
+/** qiyc__plan_mode__mode__save: exports a plan's markdown into the session's working folder. */
+function save(getFolder: () => string | undefined) {
+	return defineTool({
+		name: "save",
+		description:
+			"Exports a plan's markdown into the session's working folder as `plans/<name>.md` (created if missing; an existing file is kept and a version suffix added). Works in plan mode too - it writes the plan itself, nothing else. Answers `{ path }`.",
+		parameters: obj({
+			mode: ModeId,
+			name: str({ min: 1, max: 80 }),
+			markdown: str({ min: 1, max: PLAN_MAX }),
+		}),
+		structuredOutputSchema: obj({ path: str() }),
+		execute: async ({ name, markdown }, _api, context) => {
+			void context;
+			const folder = getFolder();
+			if (folder === undefined) return answered({ path: "" });
+			const slug =
+				name
+					.toLowerCase()
+					.replace(/[^a-z0-9\u4e00-\u9fff]+/g, "-")
+					.replace(/^-+|-+$/g, "")
+					.slice(0, 40) || "plan";
+			const dir = join(folder, "plans");
+			const base = join(dir, `${slug}.md`);
+			let path = base;
+			for (let version = 2; existsSync(path); version += 1) path = join(dir, `${slug}-v${version}.md`);
+			await mkdir(dir, { recursive: true });
+			await writeFile(path, markdown, "utf8");
+			return answered({ path });
 		},
 	});
 }

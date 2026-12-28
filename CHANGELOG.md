@@ -1,13 +1,18 @@
 # Changelog
 
-## 0.2.0
+## [0.3.0]
+
+- Place defaults (`qiyc.plan-mode.defaults`): an Admin turns plan mode on for every session below a place.
+- `save` tool: exports a plan's markdown into the session's working folder (`plans/<name>.md`).
+
+## [0.2.0]
 
 - `ask` tool: 1-5 planning questions with optional choices, parked until the person answers.
 - Plan review history on the mode (the view lists each plan's reviews).
 - Composer footer button that starts plan mode.
 - Instructions for interrupted asks/submits: check progress read-only, raise again.
 
-## 0.1.0
+## [0.1.0]
 
 - Read-only gate on write/edit/bash and the run/type terminal tools, while a session holds an active mode.
 - `enter`, `exit`, `submit` tools; plan approval (approve / request changes / cancel) parked under its call.

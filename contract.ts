@@ -7,6 +7,7 @@
 //   parks, so its card shows under that call; `notice: false`: its settlement wakes the parked call.
 
 import {
+	admin,
 	agentTool,
 	arr,
 	bool,
@@ -44,6 +45,9 @@ export type Decision = (typeof DECISIONS)[number];
 
 /** Plan mode's one view (`qiyc.plan-mode.mode`). */
 export const ModeView = planModePlugin.view("mode");
+
+/** Plan mode defaults' one view (`qiyc.plan-mode.defaults`). */
+export const DefaultsView = planModePlugin.view("defaults");
 
 /** One review entry in the mode's history. */
 export const ReviewEntry = obj({
@@ -148,4 +152,20 @@ export const PlanQuestion = planModePlugin.request("question", {
 		});
 	},
 	waiting: "Waiting for answers to the agent's questions",
+});
+
+/** Plan mode's place defaults: an Admin makes one at a place to turn plan mode on for every session below it (the
+ * gate reads its `defaultOn`; the agents' instructions say to call `enter` and follow the plan-mode flow). */
+export const DefaultsKind = planModePlugin.thing("defaults", {
+	version: 1,
+	make: { atLeast: admin },
+	state: { defaultOn: bool() },
+	methods: {
+		/** Turns the place's plan-mode default on or off. */
+		setDefaultOn: method(obj({ on: bool() })),
+	},
+	ticks: {
+		read: { label: messages.message("tickRead"), gives: ["defaultOn"], atLeast: viewer },
+		edit: { label: messages.message("tickEdit"), for: "people", gives: ["read", "setDefaultOn"], atLeast: admin },
+	},
 });

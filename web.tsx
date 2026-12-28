@@ -16,7 +16,17 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type ComposerButtonProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useState } from "react";
-import { ANSWER_MAX, FEEDBACK_MAX, MAX_QUESTIONS, ModeKind, ModeView, PlanApproval, PlanQuestion } from "./contract.ts";
+import {
+	ANSWER_MAX,
+	DefaultsKind,
+	DefaultsView,
+	FEEDBACK_MAX,
+	MAX_QUESTIONS,
+	ModeKind,
+	ModeView,
+	PlanApproval,
+	PlanQuestion,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 import { planModePlugin } from "./plugin.ts";
 
@@ -33,6 +43,20 @@ export default defineFacet((_host, self) => {
 				read: ["active", "history"],
 			},
 		],
+	});
+	thingPage(self, DefaultsKind, {
+		title: messages.message("defaultsTitle"),
+		icon: LockIcon,
+		views: [
+			{
+				id: DefaultsView,
+				title: messages.message("defaultsTitle"),
+				area: "main",
+				component: DefaultsScreen,
+				read: ["defaultOn"],
+			},
+		],
+		configuration: true,
 	});
 	requestForm(self, PlanApproval, PlanApprovalForm, {
 		description: ({ input }) => `Plan v${input.revision}: ${input.title}`,
@@ -93,6 +117,29 @@ function PlanButton({ where, insert, focus }: ComposerButtonProps) {
 		>
 			<LockIcon />
 		</IconButton>
+	);
+}
+
+/** The place default: whether it is on, and the toggle for Admins. */
+function DefaultsScreen({ held }: ThingViewProps<typeof DefaultsKind, ["defaultOn"]>) {
+	const { defaultOn } = held.data; // there: the view renders once its hold is ready
+	const edit = held.can.edit; // undefined without Edit
+	const action = useAction(held);
+	const { t } = useMessages(messages);
+	return (
+		<Stack gap="small">
+			<Text data-plan-defaults-on={defaultOn}>{defaultOn ? t("defaultOn") : t("defaultOff")}</Text>
+			{edit !== undefined && (
+				<Button
+					data-plan-defaults-toggle
+					pending={action.pending}
+					onClick={() => action.run((ctx) => edit.setDefaultOn({ on: !defaultOn }, ctx))}
+				>
+					{t("turnOff")}
+				</Button>
+			)}
+			<ErrorLine text={action.error} />
+		</Stack>
 	);
 }
 

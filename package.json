@@ -1,6 +1,6 @@
 {
 	"name": "qiyc-plan-mode",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "只读计划模式：agent 先出计划、人审批后才允许写代码，支持修改意见修订循环。Read-only plan mode: the agent proposes a plan and waits for a person's approval before any write tool runs; feedback revises the plan.",
 	"keywords": [
 		"pi-roam-plugin"
