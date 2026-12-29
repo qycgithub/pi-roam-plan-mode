@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.0]
+
+- The composer button is a real switch on the session's plan mode (its mode thing), shown on new-session screens too
+  (a pending mark turns it on the moment the session exists); no prompt text is inserted anymore.
+- Lock (on) / open-padlock (off) icons.
+
 ## [0.4.0]
 
 - Style B for both request forms: a semantic color bar, semantic buttons with icons, rendered Markdown.

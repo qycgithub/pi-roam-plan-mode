@@ -13,7 +13,7 @@ import {
 	Text,
 	TextArea,
 } from "@earendil-works/elanor-react";
-import { defineFacet, type RequestId, type Static, Translations } from "@earendil-works/pi-roam/v1";
+import { defineFacet, mayMake, type RequestId, type Static, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	CheckIcon,
 	CloseIcon,
@@ -26,8 +26,13 @@ import {
 	type ThingViewProps,
 	thingPage,
 	useAction,
+	useHeldEach,
+	useMakeIn,
 	useMessages,
+	usePageSlot,
 	useRequest,
+	useThings,
+	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import {
 	type ComposerButtonProps,
@@ -38,7 +43,7 @@ import {
 	useSessionSide,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import type { CSSProperties } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
 	ANSWER_MAX,
 	DefaultsKind,
@@ -50,7 +55,8 @@ import {
 	PlanApproval,
 	PlanQuestion,
 } from "./contract.ts";
-import { PlanDocSide } from "./contract.web.ts";
+import { PlanDocSide, PlanPending } from "./contract.web.ts";
+import { UnlockIcon } from "./icons.tsx";
 import { Markdown } from "./markdown.tsx";
 import { messages } from "./messages.ts";
 import { planModePlugin } from "./plugin.ts";
@@ -200,20 +206,71 @@ function DefaultsScreen({ held }: ThingViewProps<typeof DefaultsKind, ["defaultO
 	);
 }
 
-/** The composer button: starts plan mode for the session (a session's composer only). */
-function PlanButton({ where, insert, focus }: ComposerButtonProps) {
+/** The composer button: a real switch on the session's plan mode (its mode thing), not a text inserter. On a
+ * new-session screen (no session yet) it keeps a pending mark (a page slot) and turns plan mode on for the session
+ * the composer makes the moment it exists — the person's first send needs no prompt text: the agent's instructions
+ * ride the mode thing itself. */
+function PlanButton({ where, focus }: ComposerButtonProps) {
 	const { t } = useMessages(messages);
-	if (where.session === undefined) return null;
+	const [pending, setPending] = usePageSlot(PlanPending);
+	const session = where.session;
+	const list = useThings(where.workspace, { kind: ModeKind });
+	const rows = list.kind === "ready" ? list.rows.filter((row) => row.kind === ModeKind.name) : [];
+	const holds = useHeldEach(
+		ModeKind.contract,
+		rows.map((row) => ({ workspace: row.from ?? where.workspace, thing: row.thing })),
+		["active"],
+	);
+	const activeAt = holds.findIndex((hold) => hold.kind === "ready" && hold.held.data.active === true);
+	const on = activeAt >= 0 || (session === undefined && pending);
+	const workspaceHold = useWorkspace(session ?? where.workspace, ["makes"]);
+	const canMake = workspaceHold.kind === "ready" && mayMake(workspaceHold.held.data.makes, ModeKind);
+	const makeIn = useMakeIn();
+	const makeAction = useAction(workspaceHold.kind === "ready" ? workspaceHold.held : undefined);
+	const modeAction = useAction(
+		holds[activeAt] !== undefined && holds[activeAt]?.kind === "ready" ? holds[activeAt]?.held : undefined,
+	);
+
+	// A pending mark on a screen without a session: turn plan mode on the moment its session exists.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: fires once per session appearing; re-running would make a second mode thing.
+	useEffect(() => {
+		if (!pending || session === undefined) return;
+		if (rows.length > 0) {
+			setPending(false);
+			return;
+		}
+		if (!canMake) return;
+		void makeAction
+			.run((ctx) => makeIn(session, ModeKind, { name: "Plan mode", input: {} }, ctx))
+			.then(() => setPending(false))
+			.catch(() => {});
+	}, [pending, session, rows.length, canMake]);
+
+	const click = () => {
+		if (session === undefined) {
+			setPending(!pending);
+			focus();
+			return;
+		}
+		const ready = holds.findIndex((hold) => hold.kind === "ready");
+		if (ready >= 0 && holds[ready]?.kind === "ready") {
+			const hold = holds[ready];
+			const turnOn = activeAt < 0;
+			void modeAction.run((ctx) => hold.held.can.write?.setActive({ active: turnOn }, ctx));
+			return;
+		}
+		if (canMake) void makeAction.run((ctx) => makeIn(session, ModeKind, { name: "Plan mode", input: {} }, ctx));
+		focus();
+	};
+
 	return (
 		<IconButton
-			aria-label={t("planIt")}
-			hierarchy="tertiary"
-			onClick={() => {
-				insert(t("planItPrompt"));
-				focus();
-			}}
+			aria-label={on ? t("planOn") : t("planOff")}
+			hierarchy={on ? "primary" : "tertiary"}
+			onClick={click}
+			data-plan-button-on={on}
 		>
-			<LockIcon />
+			{on ? <LockIcon /> : <UnlockIcon />}
 		</IconButton>
 	);
 }

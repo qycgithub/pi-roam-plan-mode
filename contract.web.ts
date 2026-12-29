@@ -9,3 +9,7 @@ export const planModeWeb = plugin(planModePlugin.name);
 
 /** The side entry showing one request's plan in full (`useSessionSide().open(PlanDocSide, requestId)`). */
 export const PlanDocSide = planModeWeb.sidePart<string>("plan-doc");
+
+/** The composer button's pending state on a new-session screen (no session to hold the mode yet): the button turns
+ * plan mode on for the session the composer will make. */
+export const PlanPending = planModeWeb.pageSlot<boolean>("plan-pending", { initial: false });
