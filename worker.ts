@@ -77,8 +77,11 @@ type Asked = { readonly request: RequestId };
 const ASKED = planModePlugin.id("asked");
 const ASKED_Q = planModePlugin.id("asked-question");
 
-/** Where a mode's id comes from, as the tools' descriptions say it. */
-const MODE_FROM = `\`mode\` from ${agentTool(ModeKind.name, "enter")}'s answer or the session's things ({ kind: "${ModeKind.name}" })`;
+/** The tools' shared note on the optional `mode`. */
+const MODE_OPTIONAL =
+	"Leave `mode` out: it is this session's own plan-mode thing (from " +
+	agentTool(ModeKind.name, "enter") +
+	"); pass it only to act on another one.";
 
 export default defineFacet((host, self) => {
 	// The session's working folder, read from the worker runtime once its part is registered; `save` exports into it.
@@ -90,7 +93,13 @@ export default defineFacet((host, self) => {
 	thingTools(self, ModeKind, {
 		description:
 			"Plan mode: turn read-only planning on for the session, off again, ask the person their planning questions, submit a plan for their approval, and export a plan into the project.",
-		tools: ({ here }) => [enter(here, () => modeThing), exit(), ask(), submit(), save(() => folder)],
+		tools: ({ here }) => [
+			enter(here, () => modeThing),
+			exit(() => modeThing),
+			ask(() => modeThing),
+			submit(() => modeThing),
+			save(() => folder),
+		],
 	});
 
 	// The gate and the prompt as a part of their own, installed while the session holds a mode thing and re-given
@@ -116,7 +125,7 @@ export default defineFacet((host, self) => {
 			modeThing = { id: rows[rows.length - 1]!.thing, on: on() };
 			return {
 				description: "Plan mode: a read-only planning gate and a plan approval on this session's tools.",
-				hooks: [gate(on), parking()],
+				hooks: [gate(on), parking(() => modeThing)],
 				prompt: [{ key: "plan-mode", render: () => (on() ? PLAN_INSTRUCTIONS : undefined) }],
 				// A flip of `active` gives the part again: the prompt follows it.
 				again: againWhen(
@@ -181,9 +190,15 @@ function gate(on: () => boolean) {
 const BLOCKED = new Set(["write", "edit", "bash", "pi__terminals__tools__open", "pi__terminals__tools__send"]);
 
 /** The parking on the `ask` and `submit` calls: raise their request, sleep on its settlement. */
-function parking() {
+function parking(current: () => { readonly id: ModeId; readonly on: boolean } | undefined) {
 	return hook(ToolTask, {
 		beforeTool: async (call, api, context) => {
+			// A submit with no mode to act on is refused before it parks: the person's approval must not wait on a
+			// call that cannot run (an agent guessing a mode id used to waste one).
+			if (call.name === SUBMIT_TOOL && current() === undefined && call.arguments.mode === undefined)
+				return {
+					block: `No plan-mode thing in this session: call ${agentTool(ModeKind.name, "enter")} first, then submit the plan.`,
+				};
 			const asked =
 				call.name === SUBMIT_TOOL
 					? await api.memo<Asked>(ASKED, context)
@@ -300,17 +315,34 @@ function enter(here: SessionObjects["here"], current: () => { readonly id: ModeI
 	});
 }
 
+/** The mode a tool acts on: the session's own (from `enter`) when it has one - the given id is a hint at most, so
+ * an agent's guess never wastes a person's answer; else the given one; else a refusal naming the fix. */
+function resolveMode(
+	given: ModeId | undefined,
+	current: () => { readonly id: ModeId; readonly on: boolean } | undefined,
+): ModeId {
+	const held = current();
+	if (held !== undefined) return held.id;
+	if (given !== undefined) return given;
+	throw new Error(
+		`No plan-mode thing in this session: call ${agentTool(ModeKind.name, "enter")} first (its answer is the mode).`,
+	);
+}
+
 /** qiyc__plan_mode__mode__exit: turns plan mode off. */
-function exit() {
+function exit(current: () => { readonly id: ModeId; readonly on: boolean } | undefined) {
 	return defineTool({
 		name: "exit",
-		description: `Turns plan mode off for the session: the write tools run again. ${MODE_FROM}. Answers \`{ ok }\`.`,
-		parameters: obj({ mode: ModeId }),
+		description: `Turns plan mode off for the session: the write tools run again. ${MODE_OPTIONAL} Answers \`{ ok }\`.`,
+		parameters: obj({ mode: opt(ModeId) }),
 		structuredOutputSchema: obj({ ok: bool() }),
 		execute: async ({ mode }, _api, context) =>
 			answered({
 				ok: await chord(async (ctx) => {
-					await (await getThingWith(ModeKind, mode, "write", ctx)).setActive({ active: false }, ctx);
+					await (await getThingWith(ModeKind, resolveMode(mode, current), "write", ctx)).setActive(
+						{ active: false },
+						ctx,
+					);
 					return true;
 				}, context),
 			}),
@@ -318,13 +350,15 @@ function exit() {
 }
 
 /** qiyc__plan_mode__mode__ask: the planning questions, parked until the person answers them. */
-function ask() {
+function ask(current: () => { readonly id: ModeId; readonly on: boolean } | undefined) {
 	return defineTool({
 		name: "ask",
 		description:
-			'Asks the person 1-5 focused planning questions and waits for their answers (it may take a while; stay read-only until it answers). Each question may offer 2-5 choices; the person may write their own answer instead. Answers `{ answers }` (one per question, in order), or `{ decision: "cancelled" }` if the questions were declined or the request closed.',
+			"Asks the person 1-5 focused planning questions and waits for their answers (it may take a while; stay read-only until it answers). Each question may offer 2-5 choices; the person may write their own answer instead. " +
+			MODE_OPTIONAL +
+			' Answers `{ answers }` (one per question, in order), or `{ decision: "cancelled" }` if the questions were declined or the request closed.',
 		parameters: obj({
-			mode: ModeId,
+			mode: opt(ModeId),
 			questions: arr(
 				obj({ question: str({ min: 1, max: QUESTION_MAX }), choices: opt(arr(str({ min: 1, max: 200 }))) }),
 				{ min: 1, max: MAX_QUESTIONS },
@@ -342,8 +376,8 @@ function ask() {
 					? (result as { answers: unknown[] }).answers.map((each) => String(each).slice(0, ANSWER_MAX))
 					: undefined;
 			if (answers === undefined || answers.length !== questions.length) return answered({ decision: "cancelled" });
-			// The questions' record stays in the conversation; nothing to store on the mode.
-			void mode;
+			// The questions' record stays in the conversation; the mode is touched never.
+			void resolveMode(mode, current);
 			return answered({ decision: "answered", answers });
 		},
 	});
@@ -356,7 +390,6 @@ function save(getFolder: () => string | undefined) {
 		description:
 			"Exports a plan's markdown into the session's working folder as `plans/<name>.md` (created if missing; an existing file is kept and a version suffix added). Works in plan mode too - it writes the plan itself, nothing else. Answers `{ path }`.",
 		parameters: obj({
-			mode: ModeId,
 			name: str({ min: 1, max: 80 }),
 			markdown: str({ min: 1, max: PLAN_MAX }),
 		}),
@@ -383,24 +416,27 @@ function save(getFolder: () => string | undefined) {
 }
 
 /** qiyc__plan_mode__mode__submit: the plan, parked until the person reviews it. */
-function submit() {
+function submit(current: () => { readonly id: ModeId; readonly on: boolean } | undefined) {
 	return defineTool({
 		name: "submit",
 		description:
-			'Submits the complete plan and waits for the person\'s review (it may take a while; stay read-only until it answers). An approval turns plan mode off and answers `{ decision: "approved" }`; feedback answers `{ decision: "revise", feedback }` - revise and submit again with revision increased; a cancellation answers `{ decision: "cancelled" }`. Answers that decision.',
+			'Submits the complete plan and waits for the person\'s review (it may take a while; stay read-only until it answers). An approval turns plan mode off and answers `{ decision: "approved" }`; feedback answers `{ decision: "revise", feedback }` - revise and submit again with revision increased; a cancellation answers `{ decision: "cancelled" }`. ' +
+			MODE_OPTIONAL +
+			" Answers that decision.",
 		parameters: obj({
-			mode: ModeId,
+			mode: opt(ModeId),
 			title: str({ min: 1, max: 160 }),
 			markdown: str({ min: 1, max: PLAN_MAX }),
 			revision: opt(int({ min: 1, max: 100 })),
 		}),
 		structuredOutputSchema: obj({ decision: str(), feedback: opt(str()) }),
 		execute: async ({ mode, title, revision }, api, context) => {
+			const target = resolveMode(mode, current);
 			const asked = await api.memo<Asked>(ASKED, context);
 			const settled = asked === undefined ? undefined : await api.readSignal(RequestSettled, asked.request, context);
 			const { decision, feedback } = decisionOf(settled?.kind === "value" ? settled.value : undefined);
 			await chord(async (ctx) => {
-				const held = await getThingWith(ModeKind, mode, "write", ctx);
+				const held = await getThingWith(ModeKind, target, "write", ctx);
 				await held.record({ title, revision: revision ?? 1, decision }, ctx);
 				if (decision === "approved")
 					// The person's yes for this round of work: plan mode off, the agent carries the plan out.

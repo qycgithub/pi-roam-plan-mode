@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.2]
+
+- `mode` is optional on `exit`, `ask` and `submit`: the session's own mode thing is used, so a guessed id can never
+  waste a person's approval; `submit` without any mode is refused before it parks, naming the fix.
+- The tools' descriptions say where `mode` comes from; `save` drops its unused `mode` parameter.
+
 ## [0.5.1]
 
 - Custom answers: a written answer is no longer refused for leaving the question's choices (the choices are
