@@ -143,13 +143,8 @@ export const PlanQuestion = planModePlugin.request("question", {
 	validateAnswer: ({ questions }, { answers }) => {
 		if (answers.length !== questions.length)
 			throw invalid("args", "Answer every question.", { message: messages.message("answerAll") });
-		answers.forEach((text, index) => {
-			const choices = questions[index]?.choices;
-			if (choices !== undefined && !choices.includes(text))
-				throw invalid("args", "Pick one of the offered answers or write your own.", {
-					message: messages.message("pickAnswer"),
-				});
-		});
+		// The choices are suggestions, not a cage: a person may write their own answer (the ask tool's description
+		// says so), so a written answer is never refused for leaving the choices.
 	},
 	waiting: "Waiting for answers to the agent's questions",
 });

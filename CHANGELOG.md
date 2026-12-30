@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.1]
+
+- Custom answers: a written answer is no longer refused for leaving the question's choices (the choices are
+  suggestions; the tool always said a person may write their own).
+
 ## [0.5.0]
 
 - The composer button is a real switch on the session's plan mode (its mode thing), shown on new-session screens too
